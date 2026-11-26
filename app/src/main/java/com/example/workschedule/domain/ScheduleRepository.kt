@@ -34,4 +34,17 @@ class ScheduleRepository(
     }
 
     suspend fun delete(schedule: ScheduleEntity) = scheduleDao.delete(schedule)
+
+    suspend fun updateDisplayOrder(id: Long, order: Int) =
+        scheduleDao.updateDisplayOrder(id, order)
+
+    suspend fun create(title: String, description: String): Long =
+        scheduleDao.insert(
+            ScheduleEntity(
+                title = title,
+                description = description,
+                displayOrder = scheduleDao.maxDisplayOrder() + 1
+            )
+        )
+    suspend fun getAllOnce(): List<ScheduleEntity> = scheduleDao.getAllOnce()
 }

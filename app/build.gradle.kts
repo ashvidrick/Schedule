@@ -43,6 +43,9 @@ android {
     buildFeatures {
         compose = true
     }
+    buildToolsVersion = "37.0.0"
+    ndkVersion = "28.2.13676358"
+    compileSdkMinor = 0
 
     // В AGP 9 + Kotlin 2.2+ блок composeOptions УДАЛЁН.
     // Compose-компилятор теперь плагин: org.jetbrains.kotlin.plugin.compose

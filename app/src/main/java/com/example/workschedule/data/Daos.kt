@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ScheduleDao {
-    @Query("SELECT * FROM schedules ORDER BY createdAt DESC")
+    @Query("SELECT * FROM schedules ORDER BY displayOrder ASC, createdAt DESC")
     fun observeAll(): Flow<List<ScheduleEntity>>
 
     @Query("SELECT * FROM schedules WHERE id = :id")
@@ -14,6 +14,17 @@ interface ScheduleDao {
     @Insert suspend fun insert(s: ScheduleEntity): Long
     @Update suspend fun update(s: ScheduleEntity)
     @Delete suspend fun delete(s: ScheduleEntity)
+
+    // ← новое: массовое обновление порядка
+    @Query("UPDATE schedules SET displayOrder = :order WHERE id = :id")
+    suspend fun updateDisplayOrder(id: Long, order: Int)
+
+    @Query("SELECT COALESCE(MAX(displayOrder), -1) FROM schedules")
+    suspend fun maxDisplayOrder(): Int
+
+    // новый метод — снимок для нормализации после удаления
+    @Query("SELECT * FROM schedules ORDER BY displayOrder ASC, createdAt DESC")
+    suspend fun getAllOnce(): List<ScheduleEntity>
 }
 
 @Dao
