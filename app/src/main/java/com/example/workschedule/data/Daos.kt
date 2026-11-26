@@ -48,4 +48,13 @@ interface RuleDao {
     @Insert suspend fun insertInterval(i: IntervalEntity): Long
     @Query("DELETE FROM intervals WHERE ruleId = :ruleId")
     suspend fun deleteIntervalsForRule(ruleId: Long)
+
+    @Query("UPDATE rules SET displayOrder = :order WHERE id = :id")
+    suspend fun updateRuleDisplayOrder(id: Long, order: Int)
+
+    @Query("SELECT COALESCE(MAX(displayOrder), -1) FROM rules WHERE scheduleId = :scheduleId")
+    suspend fun maxRuleDisplayOrder(scheduleId: Long): Int
+
+    @Query("UPDATE intervals SET displayOrder = :order WHERE id = :id")
+    suspend fun updateIntervalDisplayOrder(id: Long, order: Int)
 }

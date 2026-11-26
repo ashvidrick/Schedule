@@ -24,10 +24,11 @@ data class ScheduleEntity(
 data class RuleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val scheduleId: Long,
-    val label: String = "",   // ← новое
-    val isException: Boolean = false,   // ← НОВОЕ
+    val label: String = "",
+    val isException: Boolean = false,
     val conditionType: ConditionType,
-    val conditionParams: String
+    val conditionParams: String,
+    val displayOrder: Int = 0          // ← новое
 )
 
 @Entity(
@@ -47,7 +48,8 @@ data class IntervalEntity(
     val startMinutes: Int,
     val durationMinutes: Int,
     val isBreak: Boolean = false,
-    val orderIndex: Int = 0
+    val orderIndex: Int = 0,
+    val displayOrder: Int = 0
 )
 
 data class RuleWithIntervals(

@@ -15,7 +15,7 @@ class ScheduleRepository(
     suspend fun getRules(id: Long): List<RuleWithIntervals> =
         ruleDao.getForSchedule(id)
 
-    suspend fun save(schedule: ScheduleEntity, rules: List<RuleWithIntervals>): Long {
+    /*suspend fun save(schedule: ScheduleEntity, rules: List<RuleWithIntervals>): Long {
         val id = if (schedule.id == 0L) {
             scheduleDao.insert(schedule)
         } else {
@@ -31,6 +31,51 @@ class ScheduleRepository(
             }
         }
         return id
+    }*/
+    suspend fun save(schedule: ScheduleEntity, rules: List<RuleWithIntervals>) {
+        val scheduleId = if (schedule.id == 0L) {
+            scheduleDao.insert(
+                schedule.copy(displayOrder = scheduleDao.maxDisplayOrder() + 1)
+            )
+        } else {
+            scheduleDao.update(schedule)
+            ruleDao.deleteRulesForSchedule(schedule.id)
+            schedule.id
+        }
+
+        rules.forEachIndexed { ruleIdx, rw ->
+            val ruleId = ruleDao.insertRule(
+                rw.rule.copy(
+                    id = 0,
+                    scheduleId = scheduleId,
+                    displayOrder = ruleIdx
+                )
+            )
+
+            val work = rw.intervals.filter { !it.isBreak }
+            val breaks = rw.intervals.filter { it.isBreak }
+
+            work.forEachIndexed { i, iv ->
+                ruleDao.insertInterval(
+                    iv.copy(
+                        id = 0,
+                        ruleId = ruleId,
+                        orderIndex = i,      // «исходный» индекс — тот же
+                        displayOrder = i     // порядок отображения
+                    )
+                )
+            }
+            breaks.forEachIndexed { i, iv ->
+                ruleDao.insertInterval(
+                    iv.copy(
+                        id = 0,
+                        ruleId = ruleId,
+                        orderIndex = i,
+                        displayOrder = i
+                    )
+                )
+            }
+        }
     }
 
     suspend fun delete(schedule: ScheduleEntity) = scheduleDao.delete(schedule)

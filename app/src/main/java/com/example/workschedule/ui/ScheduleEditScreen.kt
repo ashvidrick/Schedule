@@ -53,8 +53,7 @@ import org.json.JSONObject
 import java.util.Calendar
 
 // --- Saver для списка правил ---
-
-private fun ruleWithIntervalsToJson(rw: RuleWithIntervals): String {
+/*private fun ruleWithIntervalsToJson(rw: RuleWithIntervals): String {
     val o = JSONObject()
     o.put("id", rw.rule.id)
     o.put("scheduleId", rw.rule.scheduleId)
@@ -98,7 +97,61 @@ private fun ruleWithIntervalsFromJson(json: String): RuleWithIntervals {
     }
     return RuleWithIntervals(rule, intervals)
 }
+*/
+private fun ruleWithIntervalsToJson(rw: RuleWithIntervals): String {
+    val o = JSONObject()
+    o.put("id", rw.rule.id)
+    o.put("scheduleId", rw.rule.scheduleId)
+    o.put("label", rw.rule.label)
+    o.put("isException", rw.rule.isException)
+    o.put("conditionType", rw.rule.conditionType.name)
+    o.put("conditionParams", rw.rule.conditionParams)
+    o.put("displayOrder", rw.rule.displayOrder)
+    val intervals = JSONArray()
+    rw.intervals.forEach { iv ->
+        intervals.put(JSONObject().apply {
+            put("id", iv.id)
+            put("ruleId", iv.ruleId)
+            put("label", iv.label)
+            put("startMinutes", iv.startMinutes)
+            put("durationMinutes", iv.durationMinutes)
+            put("isBreak", iv.isBreak)
+            put("orderIndex", iv.orderIndex)
+            put("displayOrder", iv.displayOrder)   // ← новое
+        })
+    }
+    o.put("intervals", intervals)
+    return o.toString()
+}
 
+private fun ruleWithIntervalsFromJson(json: String): RuleWithIntervals {
+    val o = JSONObject(json)
+    val rule = RuleEntity(
+        id = o.getLong("id"),
+        scheduleId = o.getLong("scheduleId"),
+        label = o.optString("label", ""),
+        isException = o.optBoolean("isException", false),
+        conditionType = ConditionType.valueOf(o.getString("conditionType")),
+        conditionParams = o.getString("conditionParams"),
+        displayOrder = o.optInt("displayOrder", 0)
+    )
+    val intervals = mutableListOf<IntervalEntity>()
+    val arr = o.getJSONArray("intervals")
+    for (i in 0 until arr.length()) {
+        val io = arr.getJSONObject(i)
+        intervals += IntervalEntity(
+            id = io.getLong("id"),
+            ruleId = io.getLong("ruleId"),
+            label = io.optString("label", ""),
+            startMinutes = io.getInt("startMinutes"),
+            durationMinutes = io.getInt("durationMinutes"),
+            isBreak = io.getBoolean("isBreak"),
+            orderIndex = io.optInt("orderIndex", 0),
+            displayOrder = io.optInt("displayOrder", 0)   // ← новое
+        )
+    }
+    return RuleWithIntervals(rule, intervals)
+}
 private val RulesListSaver = Saver<List<RuleWithIntervals>, ArrayList<String>>(
     save = { list -> ArrayList(list.map { ruleWithIntervalsToJson(it) }) },
     restore = { saved -> saved.map { ruleWithIntervalsFromJson(it) } }
@@ -127,10 +180,11 @@ fun ScheduleEditScreen(
 
     // Флаг "данные уже загружены из БД". Тоже переживает поворот.
     var loaded by rememberSaveable { mutableStateOf(false) }
+    var displayOrder by rememberSaveable { mutableStateOf(0) }
 
     // LaunchedEffect(Unit) перезапустится при повороте,
     // но loaded = true (восстановился из rememberSaveable) не даст перезаписать данные.
-    LaunchedEffect(Unit) {
+    /*LaunchedEffect(Unit) {
         if (!loaded) {
             if (scheduleId != 0L) {
                 val s = repo.getSchedule(scheduleId)
@@ -139,6 +193,22 @@ fun ScheduleEditScreen(
                     description = s.description
                 }
                 rules = repo.getRules(scheduleId)
+            }
+            loaded = true
+        }
+     */
+    LaunchedEffect(Unit) {
+        if (!loaded) {
+            if (scheduleId != 0L) {
+                val s = repo.getSchedule(scheduleId)
+                if (s != null) {
+                    title = s.title
+                    description = s.description
+                    displayOrder = s.displayOrder
+                }
+                rules = repo.getRules(scheduleId).map { rw ->
+                    rw.copy(intervals = rw.intervals.sortedBy { it.displayOrder })
+                }
             }
             loaded = true
         }
@@ -160,7 +230,8 @@ fun ScheduleEditScreen(
                                 ScheduleEntity(
                                     id = scheduleId,
                                     title = title.ifBlank { "Без названия" },
-                                    description = description
+                                    description = description,
+                                    displayOrder = displayOrder
                                 ),
                                 rules
                             )
@@ -231,6 +302,17 @@ fun ScheduleEditScreen(
                     }) { Text("Добавить") }
                 }
             }
+            /*itemsIndexed(rules, key = { _, rw -> rw.rule.id }) { idx, rw ->
+                RuleCard(
+                    rw = rw,
+                    onChange = { newRw ->
+                        rules = rules.toMutableList().also { it[idx] = newRw }
+                    },
+                    onRemove = {
+                        rules = rules.toMutableList().also { it.removeAt(idx) }
+                    }
+                )
+             */
             itemsIndexed(rules, key = { _, rw -> rw.rule.id }) { idx, rw ->
                 RuleCard(
                     rw = rw,
@@ -239,6 +321,20 @@ fun ScheduleEditScreen(
                     },
                     onRemove = {
                         rules = rules.toMutableList().also { it.removeAt(idx) }
+                    },
+                    onMoveUp = {
+                        if (idx > 0) {
+                            rules = rules.toMutableList().also {
+                                val t = it.removeAt(idx); it.add(idx - 1, t)
+                            }
+                        }
+                    },
+                    onMoveDown = {
+                        if (idx < rules.lastIndex) {
+                            rules = rules.toMutableList().also {
+                                val t = it.removeAt(idx); it.add(idx + 1, t)
+                            }
+                        }
                     }
                 )
             }

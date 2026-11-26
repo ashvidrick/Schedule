@@ -15,14 +15,23 @@ import androidx.compose.ui.unit.dp
 import com.example.workschedule.data.*
 import com.example.workschedule.domain.ConditionParams
 
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RuleCard(
     rw: RuleWithIntervals,
     onChange: (RuleWithIntervals) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
 ) {
     val rule = rw.rule
+    var expanded by rememberSaveable(rule.id) { mutableStateOf(true) }
     val params = remember(rule.conditionType, rule.conditionParams) {
         ConditionParams.parse(rule.conditionType, rule.conditionParams)
     }
@@ -31,8 +40,10 @@ fun RuleCard(
         onChange(rw.copy(rule = rule.copy(conditionParams = ConditionParams.toJson(newParams))))
     }
 
-    fun updateIntervals(work: List<IntervalEntity>, breaks: List<IntervalEntity>) {
-        onChange(rw.copy(intervals = work + breaks))
+    fun persist(work: List<IntervalEntity>, breaks: List<IntervalEntity>) {
+        val newWork   = work.mapIndexed   { i, iv -> iv.copy(displayOrder = i) }
+        val newBreaks = breaks.mapIndexed { i, iv -> iv.copy(displayOrder = i) }
+        onChange(rw.copy(intervals = newWork + newBreaks))
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -40,151 +51,197 @@ fun RuleCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Заголовок + удалить
+            // ---------- Заголовок правила ----------
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Условие", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f))
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Default.Delete, contentDescription = "Удалить")
-                }
-            }
-
-            // Название правила
-            OutlinedTextField(
-                value = rule.label,
-                onValueChange = { newLabel ->
-                    onChange(rw.copy(rule = rule.copy(label = newLabel)))
-                },
-                label = { Text("Название (необязательно)") },
-                placeholder = { Text(describeCondition(rule.conditionType, params)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Чекбокс "Исключение"
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Checkbox(
-                    checked = rule.isException,
-                    onCheckedChange = { checked ->
-                        onChange(rw.copy(rule = rule.copy(isException = checked)))
-                    }
-                )
-                Column {
-                    Text("Исключение", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Перекрывает другие правила. Без интервалов = закрыто.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Свернуть" else "Развернуть"
                     )
                 }
+                Column(Modifier.weight(1f)) {
+                    val autoDesc = describeCondition(rule.conditionType, params)
+                    Text(
+                        rule.label.ifBlank { autoDesc },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1
+                    )
+                    if (rule.isException) {
+                        Text(
+                            "Исключение",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                IconButton(onClick = onMoveUp)   { Icon(Icons.Default.KeyboardArrowUp,   "Выше") }
+                IconButton(onClick = onMoveDown) { Icon(Icons.Default.KeyboardArrowDown, "Ниже") }
+                IconButton(onClick = onRemove)   { Icon(Icons.Default.Delete, "Удалить") }
             }
 
-            // Селектор типа
-            TypeSelector(
-                current = rule.conditionType,
-                onSelect = { newType ->
-                    val newParams = ConditionParams.default(newType)
-                    val autoLabel = describeCondition(newType, newParams)
-                    val shouldUpdateLabel = rule.label.isBlank() ||
-                            rule.label == describeCondition(rule.conditionType, params)
-                    onChange(rw.copy(rule = rule.copy(
-                        conditionType = newType,
-                        conditionParams = ConditionParams.toJson(newParams),
-                        label = if (shouldUpdateLabel) autoLabel else rule.label
-                    )))
-                }
-            )
+            val workList  = rw.intervals.filter { !it.isBreak }.sortedBy { it.displayOrder }
+            val breakList = rw.intervals.filter { it.isBreak  }.sortedBy { it.displayOrder }
 
-            // Редактор параметров
-            when (params) {
-                is ConditionParams.Weekdays -> WeekdayEditor(
-                    selected = params.days,
-                    onChange = { updateParams(params.copy(days = it)) }
+            if (expanded) {
+                // ---------- Развёрнутый вид правила ----------
+                OutlinedTextField(
+                    value = rule.label,
+                    onValueChange = { newLabel ->
+                        onChange(rw.copy(rule = rule.copy(label = newLabel)))
+                    },
+                    label = { Text("Название (необязательно)") },
+                    placeholder = { Text(describeCondition(rule.conditionType, params)) },
+                    modifier = Modifier.fillMaxWidth()
                 )
-                is ConditionParams.DaysOfMonth -> DayOfMonthEditor(
-                    selected = params.days,
-                    onChange = { updateParams(params.copy(days = it)) }
-                )
-                is ConditionParams.EveryNDays -> EveryNDaysEditor(
-                    n = params.n, offset = params.offset,
-                    onChange = { n, o -> updateParams(params.copy(n = n, offset = o)) }
-                )
-                is ConditionParams.EveryNWeekday -> EveryNWeekdayEditor(
-                    weekday = params.weekday, n = params.n,
-                    onChange = { w, n -> updateParams(params.copy(weekday = w, n = n)) }
-                )
-                is ConditionParams.NthWeekdayOfMonth -> NthWeekdayEditor(
-                    weekday = params.weekday, nth = params.nth,
-                    onChange = { w, n -> updateParams(params.copy(weekday = w, nth = n)) }
-                )
-                is ConditionParams.DateRange -> DateRangeEditor(
-                    from = params.from, to = params.to,
-                    onChange = { f, t -> updateParams(params.copy(from = f, to = t)) }
-                )
-                ConditionParams.Plugin -> {
-                    Text("Плагин (редактор не реализован)",
-                        style = MaterialTheme.typography.bodySmall)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Checkbox(
+                        checked = rule.isException,
+                        onCheckedChange = { checked ->
+                            onChange(rw.copy(rule = rule.copy(isException = checked)))
+                        }
+                    )
+                    Column {
+                        Text("Исключение", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Перекрывает другие правила. Без интервалов = закрыто.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+
+                TypeSelector(
+                    current = rule.conditionType,
+                    onSelect = { newType ->
+                        val newParams = ConditionParams.default(newType)
+                        val autoLabel = describeCondition(newType, newParams)
+                        val shouldUpdateLabel = rule.label.isBlank() ||
+                                rule.label == describeCondition(rule.conditionType, params)
+                        onChange(rw.copy(rule = rule.copy(
+                            conditionType = newType,
+                            conditionParams = ConditionParams.toJson(newParams),
+                            label = if (shouldUpdateLabel) autoLabel else rule.label
+                        )))
+                    }
+                )
+
+                when (params) {
+                    is ConditionParams.Weekdays -> WeekdayEditor(
+                        selected = params.days,
+                        onChange = { updateParams(params.copy(days = it)) }
+                    )
+                    is ConditionParams.DaysOfMonth -> DayOfMonthEditor(
+                        selected = params.days,
+                        onChange = { updateParams(params.copy(days = it)) }
+                    )
+                    is ConditionParams.EveryNDays -> EveryNDaysEditor(
+                        n = params.n, offset = params.offset,
+                        onChange = { n, o -> updateParams(params.copy(n = n, offset = o)) }
+                    )
+                    is ConditionParams.EveryNWeekday -> EveryNWeekdayEditor(
+                        weekday = params.weekday, n = params.n,
+                        onChange = { w, n -> updateParams(params.copy(weekday = w, n = n)) }
+                    )
+                    is ConditionParams.NthWeekdayOfMonth -> NthWeekdayEditor(
+                        weekday = params.weekday, nth = params.nth,
+                        onChange = { w, n -> updateParams(params.copy(weekday = w, nth = n)) }
+                    )
+                    is ConditionParams.DateRange -> DateRangeEditor(
+                        from = params.from, to = params.to,
+                        onChange = { f, t -> updateParams(params.copy(from = f, to = t)) }
+                    )
+                    ConditionParams.Plugin -> {
+                        Text("Плагин (редактор не реализован)",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                HorizontalDivider()
             }
 
-            HorizontalDivider()
-
-            val workList = rw.intervals.filter { !it.isBreak }
-            val breakList = rw.intervals.filter { it.isBreak }
-
-            // --- Рабочие интервалы ---
+            // ---------- Рабочие интервалы ----------
             Text("Рабочие интервалы", style = MaterialTheme.typography.titleSmall)
             workList.forEachIndexed { idx, iv ->
                 IntervalRow(
                     interval = iv,
+                    ruleExpanded = expanded, // <--- передаем флаг
+                    canMoveUp = idx > 0,
+                    canMoveDown = idx < workList.lastIndex,
                     onChange = { newIv ->
-                        val newWork = workList.toMutableList().also { it[idx] = newIv }
-                        updateIntervals(newWork, breakList)
+                        persist(workList.toMutableList().also { it[idx] = newIv }, breakList)
                     },
                     onRemove = {
-                        val newWork = workList.toMutableList().also { it.removeAt(idx) }
-                        updateIntervals(newWork, breakList)
+                        persist(workList.toMutableList().also { it.removeAt(idx) }, breakList)
+                    },
+                    onMoveUp = {
+                        val l = workList.toMutableList()
+                        val t = l.removeAt(idx); l.add(idx - 1, t)
+                        persist(l, breakList)
+                    },
+                    onMoveDown = {
+                        val l = workList.toMutableList()
+                        val t = l.removeAt(idx); l.add(idx + 1, t)
+                        persist(l, breakList)
                     }
                 )
             }
-            TextButton(onClick = {
-                val newIv = IntervalEntity(
-                    ruleId = rule.id,
-                    startMinutes = 9 * 60,
-                    durationMinutes = 8 * 60,
-                    isBreak = false
-                )
-                updateIntervals(workList + newIv, breakList)
-            }) { Text("+ Рабочий интервал") }
+            if (expanded) {
+                TextButton(onClick = {
+                    val newIv = IntervalEntity(
+                        ruleId = rule.id,
+                        startMinutes = 9 * 60,
+                        durationMinutes = 8 * 60,
+                        isBreak = false,
+                        displayOrder = workList.size
+                    )
+                    persist(workList + newIv, breakList)
+                }) { Text("+ Рабочий интервал") }
+            }
 
             Spacer(Modifier.height(4.dp))
 
-            // --- Перерывы ---
+            // ---------- Перерывы ----------
             Text("Перерывы", style = MaterialTheme.typography.titleSmall)
             breakList.forEachIndexed { idx, iv ->
                 BreakRow(
                     interval = iv,
+                    ruleExpanded = expanded, // <--- передаем флаг
+                    canMoveUp = idx > 0,
+                    canMoveDown = idx < breakList.lastIndex,
                     onChange = { newIv ->
-                        val newBreaks = breakList.toMutableList().also { it[idx] = newIv }
-                        updateIntervals(workList, newBreaks)
+                        persist(workList, breakList.toMutableList().also { it[idx] = newIv })
                     },
                     onRemove = {
-                        val newBreaks = breakList.toMutableList().also { it.removeAt(idx) }
-                        updateIntervals(workList, newBreaks)
+                        persist(workList, breakList.toMutableList().also { it.removeAt(idx) })
+                    },
+                    onMoveUp = {
+                        val l = breakList.toMutableList()
+                        val t = l.removeAt(idx); l.add(idx - 1, t)
+                        persist(workList, l)
+                    },
+                    onMoveDown = {
+                        val l = breakList.toMutableList()
+                        val t = l.removeAt(idx); l.add(idx + 1, t)
+                        persist(workList, l)
                     }
                 )
             }
-            TextButton(onClick = {
-                val newIv = IntervalEntity(
-                    ruleId = rule.id,
-                    startMinutes = 14 * 60,
-                    durationMinutes = 60,
-                    isBreak = true
-                )
-                updateIntervals(workList, breakList + newIv)
-            }) { Text("+ Перерыв") }
+            if (expanded) {
+                TextButton(onClick = {
+                    val newIv = IntervalEntity(
+                        ruleId = rule.id,
+                        startMinutes = 14 * 60,
+                        durationMinutes = 60,
+                        isBreak = true,
+                        displayOrder = breakList.size
+                    )
+                    persist(workList, breakList + newIv)
+                }) { Text("+ Перерыв") }
+            }
         }
     }
 }
@@ -194,77 +251,86 @@ fun RuleCard(
 @Composable
 private fun IntervalRow(
     interval: IntervalEntity,
+    ruleExpanded: Boolean, // <--- новое
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onChange: (IntervalEntity) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
 ) {
     val start = interval.startMinutes
     val duration = interval.durationMinutes
     val end = start + duration
 
-    var durationText by rememberSaveable(interval.id) {
-        mutableStateOf(duration.toString())
-    }
+    var expanded by rememberSaveable(interval.id) { mutableStateOf(false) }
 
-    LaunchedEffect(duration) {
-        if (durationText != duration.toString()) {
-            durationText = duration.toString()
-        }
-    }
+    // Если свернуто все правило — принудительно прячем внутренние поля
+    val isActuallyExpanded = expanded && ruleExpanded
+
+    val headerTitle = interval.label.ifBlank { "Работа" }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Строка 1: Название (опционально) - можно убрать, если не нужно
-        OutlinedTextField(
-            value = interval.label,
-            onValueChange = { newLabel ->
-                onChange(interval.copy(label = newLabel))
-            },
-            label = { Text("Название интервала") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Строка 2: Начало + Конец
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TimeField(
-                label = "Начало",
-                minutesOfDay = start,
-                onChange = { newStart ->
-                    onChange(interval.copy(startMinutes = newStart))
-                },
-                modifier = Modifier.weight(1f)
-            )
-            TimeField(
-                label = "Конец",
-                minutesOfDay = end,
-                onChange = { newEnd ->
-                    val newDuration = newEnd - start
-                    if (newDuration > 0) {
-                        onChange(interval.copy(durationMinutes = newDuration))
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
+        // ---------- Заголовок интервала ----------
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            // Кнопку сворачивания показываем ТОЛЬКО когда развернуто само правило
+            if (ruleExpanded) {
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Свернуть" else "Развернуть"
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "$headerTitle: ${formatMinutes(start)} – ${formatMinutes(end)} " +
+                            "(${formatDurationCard(duration)})",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                Icon(Icons.Default.KeyboardArrowUp, "Выше")
+            }
+            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                Icon(Icons.Default.KeyboardArrowDown, "Ниже")
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Default.Delete, "Удалить")
+            }
         }
 
-        // Строка 3: Интервал (текст) + удаление
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "${formatMinutes(start)} – ${formatMinutes(end)} (${formatDurationCard(duration)})",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
+        if (isActuallyExpanded) {
+            // ---------- Поля редактирования ----------
+            OutlinedTextField(
+                value = interval.label,
+                onValueChange = { onChange(interval.copy(label = it)) },
+                label = { Text("Название интервала") },
+                modifier = Modifier.fillMaxWidth()
             )
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Delete, contentDescription = "Удалить")
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TimeField(
+                    label = "Начало",
+                    minutesOfDay = start,
+                    onChange = { onChange(interval.copy(startMinutes = it)) },
+                    modifier = Modifier.weight(1f)
+                )
+                TimeField(
+                    label = "Конец",
+                    minutesOfDay = end,
+                    onChange = { newEnd ->
+                        val d = newEnd - start
+                        if (d > 0) onChange(interval.copy(durationMinutes = d))
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -275,99 +341,104 @@ private fun IntervalRow(
 @Composable
 private fun BreakRow(
     interval: IntervalEntity,
+    ruleExpanded: Boolean, // <--- новое
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onChange: (IntervalEntity) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
 ) {
     val start = interval.startMinutes
     val duration = interval.durationMinutes
     val end = start + duration
 
-    var durationText by rememberSaveable(interval.id) {
-        mutableStateOf(duration.toString())
-    }
+    var expanded by rememberSaveable(interval.id) { mutableStateOf(false) }
 
-    LaunchedEffect(duration) {
-        if (durationText != duration.toString()) {
-            durationText = duration.toString()
-        }
-    }
+    // Если свернуто все правило — принудительно прячем внутренние поля
+    val isActuallyExpanded = expanded && ruleExpanded
+
+    val headerTitle = interval.label.ifBlank { "Перерыв" }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Строка 0: Название
-        OutlinedTextField(
-            value = interval.label,
-            onValueChange = { newLabel ->
-                onChange(interval.copy(label = newLabel))
-            },
-            label = { Text("Название перерыва (Обед, Тех. перерыв)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Строка 1: Начало
-        TimeField(
-            label = "Начало перерыва",
-            minutesOfDay = start,
-            onChange = { newStart ->
-                onChange(interval.copy(startMinutes = newStart))
-            },
-            modifier = Modifier.fillMaxWidth(0.65f)
-        )
-
-        // Строка 2: Конец + Минуты
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            TimeField(
-                label = "Конец перерыва",
-                minutesOfDay = end,
-                onChange = { newEnd ->
-                    val newDuration = newEnd - start
-                    if (newDuration > 0) {
-                        onChange(interval.copy(durationMinutes = newDuration))
-                    }
-                },
-                modifier = Modifier.weight(0.65f)
-            )
-            OutlinedTextField(
-                value = durationText,
-                onValueChange = { txt ->
-                    durationText = txt
-                    txt.toIntOrNull()?.let { d ->
-                        if (d > 0) {
-                            onChange(interval.copy(durationMinutes = d))
-                        }
-                    }
-                },
-                label = { Text("Минут") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(0.35f)
-            )
+        // ---------- Заголовок перерыва ----------
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            // Кнопку сворачивания показываем ТОЛЬКО когда развернуто само правило
+            if (ruleExpanded) {
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(
+                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "Свернуть" else "Развернуть"
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "$headerTitle: ${formatMinutes(start)} – ${formatMinutes(end)} " +
+                            "(${formatDurationCard(duration)})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                Icon(Icons.Default.KeyboardArrowUp, "Выше")
+            }
+            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                Icon(Icons.Default.KeyboardArrowDown, "Ниже")
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Default.Delete, "Удалить перерыв")
+            }
         }
 
-        // Строка 3: Интервал + удаление
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "Интервал: ${formatMinutes(start)} – ${formatMinutes(end)} (${formatDurationCard(duration)})",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
+        if (isActuallyExpanded) {
+            // ---------- Поля редактирования ----------
+            OutlinedTextField(
+                value = interval.label,
+                onValueChange = { onChange(interval.copy(label = it)) },
+                label = { Text("Название перерыва (Обед, Тех. перерыв)") },
+                modifier = Modifier.fillMaxWidth()
             )
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Delete, contentDescription = "Удалить перерыв")
+
+            TimeField(
+                label = "Начало перерыва",
+                minutesOfDay = start,
+                onChange = { onChange(interval.copy(startMinutes = it)) },
+                modifier = Modifier.fillMaxWidth(0.65f)
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TimeField(
+                    label = "Конец перерыва",
+                    minutesOfDay = end,
+                    onChange = { newEnd ->
+                        val d = newEnd - start
+                        if (d > 0) onChange(interval.copy(durationMinutes = d))
+                    },
+                    modifier = Modifier.weight(0.65f)
+                )
+                OutlinedTextField(
+                    value = interval.durationMinutes.toString(),
+                    onValueChange = { txt ->
+                        txt.toIntOrNull()?.let { d ->
+                            if (d > 0) onChange(interval.copy(durationMinutes = d))
+                        }
+                    },
+                    label = { Text("Минут") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.35f)
+                )
             }
         }
     }
 }
-
 /* ---------- Описания и селекторы ---------- */
 
 internal fun describeCondition(type: ConditionType, params: ConditionParams): String {
