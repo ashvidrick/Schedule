@@ -14,11 +14,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.workschedule.data.*
 import com.example.workschedule.domain.ConditionParams
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusState
 
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+
+
 
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -251,7 +255,7 @@ fun RuleCard(
 @Composable
 private fun IntervalRow(
     interval: IntervalEntity,
-    ruleExpanded: Boolean, // <--- новое
+    ruleExpanded: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onChange: (IntervalEntity) -> Unit,
@@ -264,19 +268,15 @@ private fun IntervalRow(
     val end = start + duration
 
     var expanded by rememberSaveable(interval.id) { mutableStateOf(false) }
-
-    // Если свернуто все правило — принудительно прячем внутренние поля
     val isActuallyExpanded = expanded && ruleExpanded
-
     val headerTitle = interval.label.ifBlank { "Работа" }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // ---------- Заголовок интервала ----------
+        // Заголовок (без изменений)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            // Кнопку сворачивания показываем ТОЛЬКО когда развернуто само правило
             if (ruleExpanded) {
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(
@@ -304,7 +304,6 @@ private fun IntervalRow(
         }
 
         if (isActuallyExpanded) {
-            // ---------- Поля редактирования ----------
             OutlinedTextField(
                 value = interval.label,
                 onValueChange = { onChange(interval.copy(label = it)) },
@@ -319,15 +318,27 @@ private fun IntervalRow(
                 TimeField(
                     label = "Начало",
                     minutesOfDay = start,
-                    onChange = { onChange(interval.copy(startMinutes = it)) },
+                    onChange = { newStart ->
+                        // Если новый старт строго меньше старого конца — фиксируем конец
+                        if (newStart < end) {
+                            onChange(interval.copy(
+                                startMinutes = newStart,
+                                durationMinutes = end - newStart
+                            ))
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 TimeField(
                     label = "Конец",
                     minutesOfDay = end,
                     onChange = { newEnd ->
-                        val d = newEnd - start
-                        if (d > 0) onChange(interval.copy(durationMinutes = d))
+                        // Если новый конец строго больше начала — фиксируем начало
+                        if (newEnd > start && newEnd <= 1439) {
+                            onChange(interval.copy(
+                                durationMinutes = newEnd - start
+                            ))
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -341,7 +352,7 @@ private fun IntervalRow(
 @Composable
 private fun BreakRow(
     interval: IntervalEntity,
-    ruleExpanded: Boolean, // <--- новое
+    ruleExpanded: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onChange: (IntervalEntity) -> Unit,
@@ -355,18 +366,24 @@ private fun BreakRow(
 
     var expanded by rememberSaveable(interval.id) { mutableStateOf(false) }
 
-    // Если свернуто все правило — принудительно прячем внутренние поля
-    val isActuallyExpanded = expanded && ruleExpanded
+    var durationText by rememberSaveable(interval.id) { mutableStateOf(duration.toString()) }
 
+    // Синхронизация, если длительность меняется извне (например, при смене конца)
+    LaunchedEffect(duration) {
+        if (durationText != duration.toString()) {
+            durationText = duration.toString()
+        }
+    }
+
+    val isActuallyExpanded = expanded && ruleExpanded
     val headerTitle = interval.label.ifBlank { "Перерыв" }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // ---------- Заголовок перерыва ----------
+        // ---------- ЗАГОЛОВОК ----------
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            // Кнопку сворачивания показываем ТОЛЬКО когда развернуто само правило
             if (ruleExpanded) {
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(
@@ -394,19 +411,26 @@ private fun BreakRow(
             }
         }
 
+        // ---------- ПОЛЯ РЕДАКТИРОВАНИЯ ----------
         if (isActuallyExpanded) {
-            // ---------- Поля редактирования ----------
             OutlinedTextField(
                 value = interval.label,
                 onValueChange = { onChange(interval.copy(label = it)) },
-                label = { Text("Название перерыва (Обед, Тех. перерыв)") },
+                label = { Text("Название перерыва") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             TimeField(
                 label = "Начало перерыва",
                 minutesOfDay = start,
-                onChange = { onChange(interval.copy(startMinutes = it)) },
+                onChange = { newStart ->
+                    if (newStart < end) {
+                        onChange(interval.copy(
+                            startMinutes = newStart,
+                            durationMinutes = end - newStart
+                        ))
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(0.65f)
             )
 
@@ -419,21 +443,32 @@ private fun BreakRow(
                     label = "Конец перерыва",
                     minutesOfDay = end,
                     onChange = { newEnd ->
-                        val d = newEnd - start
-                        if (d > 0) onChange(interval.copy(durationMinutes = d))
+                        if (newEnd > start && newEnd <= 1439) {
+                            onChange(interval.copy(durationMinutes = newEnd - start))
+                        }
                     },
                     modifier = Modifier.weight(0.65f)
                 )
                 OutlinedTextField(
-                    value = interval.durationMinutes.toString(),
+                    value = durationText,
                     onValueChange = { txt ->
+                        durationText = txt
                         txt.toIntOrNull()?.let { d ->
-                            if (d > 0) onChange(interval.copy(durationMinutes = d))
+                            if (d > 0 && start + d <= 1439) {
+                                onChange(interval.copy(durationMinutes = d))
+                            }
                         }
                     },
                     label = { Text("Минут") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(0.35f)
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .onFocusChanged { focusState ->
+                            // Когда поле теряет фокус, принудительно выставляем валидное значение
+                            if (!focusState.isFocused) {
+                                durationText = duration.toString()
+                            }
+                        }
                 )
             }
         }
